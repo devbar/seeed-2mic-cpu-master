@@ -1,0 +1,3 @@
+# scripts and DTS must keep LF line endings — they get executed/compiled on the Pi
+*.sh    text eol=lf
+*.dts   text eol=lf
