@@ -1,0 +1,95 @@
+/*
+ * seeed-2mic-cpu-master
+ *
+ * Device Tree Overlay for the ReSpeaker 2-Mics Pi HAT v1.0 (WM8960 codec)
+ * on Raspberry Pi OS Trixie (Raspberry Pi kernel 6.18.x).
+ *
+ * Workaround: instead of letting the codec drive the PCM clocks (as the
+ * official respeaker-2mic-v1_0 overlay does - which deadlocks on the 6.18
+ * rpi kernels, "FIFO clear timed out: no PCM clock"), the Raspberry Pi I2S
+ * controller provides BCLK/LRCLK and the codec follows as slave.
+ *
+ * No out-of-tree kernel module required: generic simple-audio-card machine
+ * driver + in-kernel wm8960 codec driver.
+ *
+ * See README.md for the full story.
+ */
+
+/dts-v1/;
+/plugin/;
+/ {
+    compatible = "brcm,bcm2835", "brcm,bcm2708", "brcm,bcm2709", "brcm,bcm2711";
+
+    fragment@0 {
+        target = <&i2s>;
+        __overlay__ {
+            status = "okay";
+        };
+    };
+
+    fragment@1 {
+        target-path = "/";
+        __overlay__ {
+            wm8960_mclk: wm8960_mclk {
+                compatible = "fixed-clock";
+                #clock-cells = <0>;
+                /* see README "Known calibration point":
+                 * if audio pitch is off, change to <24000000> */
+                clock-frequency = <12288000>;
+            };
+        };
+    };
+
+    fragment@2 {
+        target = <&i2c1>;
+        __overlay__ {
+            #address-cells = <1>;
+            #size-cells = <0>;
+            status = "okay";
+            wm8960: wm8960@1a {
+                compatible = "wlf,wm8960";
+                reg = <0x1a>;
+                #sound-dai-cells = <0>;
+                /* 6.18 kernels require the mclk clock to be declared */
+                clocks = <&wm8960_mclk>;
+                clock-names = "mclk";
+                /* v1.0 hardware: ADC and DAC share one LRCLK line */
+                wlf,shared-lrclk;
+            };
+        };
+    };
+
+    fragment@3 {
+        target = <&sound>;
+        __overlay__ {
+            compatible = "simple-audio-card";
+            simple-audio-card,format = "i2s";
+            simple-audio-card,name = "seeed2micvoicec";
+            /* let the kernel compute SYSCLK/BCLK/LRCLK dividers from mclk */
+            simple-audio-card,mclk-fs = <256>;
+            status = "okay";
+            /* NOTE: no bitclock-master/frame-master -> the CPU DAI (&i2s)
+             * is the clock provider, codec runs as slave. This is the fix. */
+            simple-audio-card,widgets =
+                "Microphone", "Mic Jack",
+                "Speaker", "Speaker",
+                "Headphone", "Headphone Jack";
+            simple-audio-card,routing =
+                "Headphone Jack", "HP_L",
+                "Headphone Jack", "HP_R",
+                "Speaker", "SPK_LP",
+                "Speaker", "SPK_LN",
+                "LINPUT1", "Mic Jack",
+                "LINPUT3", "Mic Jack",
+                "RINPUT1", "Mic Jack",
+                "RINPUT2", "Mic Jack";
+            simple-audio-card,cpu {
+                sound-dai = <&i2s>;
+            };
+            simple-audio-card,codec {
+                #sound-dai-cells = <0>;
+                sound-dai = <&wm8960>;
+            };
+        };
+    };
+};
